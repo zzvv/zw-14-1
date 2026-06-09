@@ -38,7 +38,6 @@ export default function InterviewForm() {
   const [saving, setSaving] = useState(false)
   const [conflicts, setConflicts] = useState([])
   const [checkingConflict, setCheckingConflict] = useState(false)
-  const [confirmedOverride, setConfirmedOverride] = useState(false)
 
   const handleChange = (key, value) => {
     setForm((prev) => ({ ...prev, [key]: value }))
@@ -66,6 +65,31 @@ export default function InterviewForm() {
     }))
   }
 
+  const buildPayload = () => {
+    const candidate = candidates.find((x) => String(x.id) === String(form.candidateId))
+    const position = positions.find((x) => String(x.id) === String(form.positionId))
+    return {
+      ...form,
+      duration: form.duration === '' ? 60 : Number(form.duration),
+      interviewers: form.interviewers.filter((i) => i.name || i.email),
+      candidateName: candidate?.name,
+      positionName: position?.name,
+    }
+  }
+
+  const doSave = async (payload) => {
+    setSaving(true)
+    try {
+      await createInterview(payload)
+      navigate('/interviews/calendar')
+    } catch (err) {
+      console.error(err)
+      alert('保存失败：' + (err?.response?.data?.message || err.message || '请检查输入'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     if (!form.candidateId || !form.positionId || !form.stage || !form.scheduledAt) {
@@ -73,25 +97,11 @@ export default function InterviewForm() {
       return
     }
 
-    const payload = {
-      ...form,
-      duration: form.duration === '' ? 60 : Number(form.duration),
-      interviewers: form.interviewers.filter((i) => i.name || i.email),
-    }
-
+    const payload = buildPayload()
     const validInterviewers = payload.interviewers.filter((i) => i.name || i.email)
 
-    if (validInterviewers.length === 0 || confirmedOverride) {
-      setSaving(true)
-      try {
-        await createInterview(payload)
-        navigate(-1)
-      } catch (err) {
-        console.error(err)
-        alert('保存失败，请检查输入')
-      } finally {
-        setSaving(false)
-      }
+    if (validInterviewers.length === 0) {
+      await doSave(payload)
       return
     }
 
@@ -102,39 +112,31 @@ export default function InterviewForm() {
         scheduledAt: form.scheduledAt,
         duration: payload.duration,
       })
-      if (res && res.data && res.data.conflicts && res.data.conflicts.length > 0) {
-        setConflicts(res.data.conflicts)
-        setConfirmedOverride(false)
+      const list = res?.data?.conflicts || []
+      if (list.length > 0) {
+        setConflicts(list)
+        setCheckingConflict(false)
         return
       }
 
       setConflicts([])
-      setSaving(true)
-      try {
-        await createInterview(payload)
-        navigate(-1)
-      } catch (err) {
-        console.error(err)
-        alert('保存失败，请检查输入')
-      } finally {
-        setSaving(false)
-      }
+      await doSave(payload)
     } catch (err) {
-      alert('冲突检测失败，请重试')
       console.error(err)
+      alert('冲突检测失败：' + (err?.response?.data?.message || err.message || '请重试'))
     } finally {
       setCheckingConflict(false)
     }
   }
 
-  const handleConfirmOverride = () => {
-    setConfirmedOverride(true)
-    handleSubmit({ preventDefault: () => {} })
+  const handleConfirmOverride = async () => {
+    const payload = buildPayload()
+    setConflicts([])
+    await doSave(payload)
   }
 
   const handleCancelConflict = () => {
     setConflicts([])
-    setConfirmedOverride(false)
   }
 
   const inputClass =

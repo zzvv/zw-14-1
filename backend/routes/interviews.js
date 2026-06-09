@@ -1,6 +1,8 @@
 const express = require('express');
 const router = express.Router();
 const Interview = require('../models/Interview');
+const Candidate = require('../models/Candidate');
+const Position = require('../models/Position');
 
 router.get('/', async (req, res) => {
   try {
@@ -94,9 +96,55 @@ router.post('/check-conflict', async (req, res) => {
   }
 });
 
+function genInterviewNo() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const rand = Math.floor(1000 + Math.random() * 9000);
+  return `IV-${y}${m}${d}-${rand}`;
+}
+
 router.post('/', async (req, res) => {
   try {
-    const doc = new Interview(req.body);
+    const body = { ...req.body };
+
+    if (!body.interviewNo) {
+      let unique = false;
+      let attempt = 0;
+      while (!unique && attempt < 10) {
+        const candidate = genInterviewNo();
+        const exists = await Interview.findOne({ interviewNo: candidate });
+        if (!exists) {
+          body.interviewNo = candidate;
+          unique = true;
+        }
+        attempt++;
+      }
+      if (!body.interviewNo) {
+        body.interviewNo = `IV-${Date.now()}`;
+      }
+    }
+
+    if (!body.status) {
+      body.status = '待面试';
+    }
+
+    if (body.candidateId && !body.candidateName) {
+      try {
+        const c = await Candidate.findById(body.candidateId);
+        if (c) body.candidateName = c.name;
+      } catch (_) {}
+    }
+
+    if (body.positionId && !body.positionName) {
+      try {
+        const p = await Position.findById(body.positionId);
+        if (p) body.positionName = p.name;
+      } catch (_) {}
+    }
+
+    const doc = new Interview(body);
     doc.notified = true;
     await doc.save();
     res.status(201).json({ success: true, data: doc });
