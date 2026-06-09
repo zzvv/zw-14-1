@@ -32,6 +32,68 @@ router.get('/:id', async (req, res) => {
   }
 });
 
+router.post('/check-conflict', async (req, res) => {
+  try {
+    const { interviewers, scheduledAt, duration, excludeId } = req.body;
+    if (!interviewers || !scheduledAt) {
+      return res.status(400).json({ success: false, message: '缺少必要参数' });
+    }
+
+    const start = new Date(scheduledAt);
+    const dur = Number(duration) || 60;
+    const end = new Date(start.getTime() + dur * 60 * 1000);
+
+    const interviewerNames = interviewers
+      .map((i) => i?.name)
+      .filter(Boolean);
+    const interviewerEmails = interviewers
+      .map((i) => i?.email)
+      .filter(Boolean);
+
+    if (interviewerNames.length === 0 && interviewerEmails.length === 0) {
+      return res.json({ success: true, data: { conflicts: [] } });
+    }
+
+    const filter = {
+      status: { $ne: '已取消' },
+      $or: [
+        { 'interviewers.name': { $in: interviewerNames } },
+        { 'interviewers.email': { $in: interviewerEmails } },
+      ],
+      scheduledAt: { $lt: end },
+    };
+
+    if (excludeId) {
+      filter._id = { $ne: excludeId };
+    }
+
+    const existing = await Interview.find(filter);
+
+    const conflicts = existing.filter((iv) => {
+      const ivEnd = new Date(iv.scheduledAt).getTime() + (iv.duration || 60) * 60 * 1000;
+      return new Date(iv.scheduledAt) < end && ivEnd > start.getTime();
+    });
+
+    const conflictDetails = conflicts.map((iv) => ({
+      interviewId: iv._id,
+      candidateName: iv.candidateName,
+      interviewNo: iv.interviewNo,
+      scheduledAt: iv.scheduledAt,
+      duration: iv.duration,
+      stage: iv.stage,
+      conflictingInterviewers: iv.interviewers.filter((i) => {
+        const nameMatch = interviewerNames.includes(i.name);
+        const emailMatch = interviewerEmails.includes(i.email);
+        return nameMatch || emailMatch;
+      }),
+    }));
+
+    res.json({ success: true, data: { conflicts: conflictDetails } });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 router.post('/', async (req, res) => {
   try {
     const doc = new Interview(req.body);

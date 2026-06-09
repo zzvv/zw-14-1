@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useRecruit } from '../context/RecruitContext'
-import { ArrowLeft, Plus, X } from 'lucide-react'
+import { ArrowLeft, Plus, X, AlertTriangle, Clock } from 'lucide-react'
 
 const stageOptions = [
   { value: '', label: '请选择' },
@@ -21,7 +21,7 @@ const typeOptions = [
 
 export default function InterviewForm() {
   const navigate = useNavigate()
-  const { positions, candidates, createInterview } = useRecruit()
+  const { positions, candidates, createInterview, checkConflict } = useRecruit()
 
   const [form, setForm] = useState({
     candidateId: '',
@@ -36,6 +36,9 @@ export default function InterviewForm() {
   })
 
   const [saving, setSaving] = useState(false)
+  const [conflicts, setConflicts] = useState([])
+  const [checkingConflict, setCheckingConflict] = useState(false)
+  const [confirmedOverride, setConfirmedOverride] = useState(false)
 
   const handleChange = (key, value) => {
     setForm((prev) => ({ ...prev, [key]: value }))
@@ -69,21 +72,69 @@ export default function InterviewForm() {
       alert('请填写必填项')
       return
     }
-    setSaving(true)
-    try {
-      const payload = {
-        ...form,
-        duration: form.duration === '' ? null : Number(form.duration),
-        interviewers: form.interviewers.filter((i) => i.name || i.email),
-      }
-      await createInterview(payload)
-      navigate(-1)
-    } catch (err) {
-      console.error(err)
-      alert('保存失败，请检查输入')
-    } finally {
-      setSaving(false)
+
+    const payload = {
+      ...form,
+      duration: form.duration === '' ? 60 : Number(form.duration),
+      interviewers: form.interviewers.filter((i) => i.name || i.email),
     }
+
+    const validInterviewers = payload.interviewers.filter((i) => i.name || i.email)
+
+    if (validInterviewers.length === 0 || confirmedOverride) {
+      setSaving(true)
+      try {
+        await createInterview(payload)
+        navigate(-1)
+      } catch (err) {
+        console.error(err)
+        alert('保存失败，请检查输入')
+      } finally {
+        setSaving(false)
+      }
+      return
+    }
+
+    setCheckingConflict(true)
+    try {
+      const res = await checkConflict({
+        interviewers: payload.interviewers,
+        scheduledAt: form.scheduledAt,
+        duration: payload.duration,
+      })
+      if (res && res.data && res.data.conflicts && res.data.conflicts.length > 0) {
+        setConflicts(res.data.conflicts)
+        setConfirmedOverride(false)
+        return
+      }
+
+      setConflicts([])
+      setSaving(true)
+      try {
+        await createInterview(payload)
+        navigate(-1)
+      } catch (err) {
+        console.error(err)
+        alert('保存失败，请检查输入')
+      } finally {
+        setSaving(false)
+      }
+    } catch (err) {
+      alert('冲突检测失败，请重试')
+      console.error(err)
+    } finally {
+      setCheckingConflict(false)
+    }
+  }
+
+  const handleConfirmOverride = () => {
+    setConfirmedOverride(true)
+    handleSubmit({ preventDefault: () => {} })
+  }
+
+  const handleCancelConflict = () => {
+    setConflicts([])
+    setConfirmedOverride(false)
   }
 
   const inputClass =
@@ -288,13 +339,89 @@ export default function InterviewForm() {
           </button>
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || checkingConflict}
             className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
           >
-            {saving ? '保存中...' : '保存'}
+            {checkingConflict ? '检测冲突中...' : saving ? '保存中...' : '保存'}
           </button>
         </div>
       </form>
+
+      {conflicts.length > 0 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden">
+            <div className="px-6 py-4 border-b border-amber-100 bg-amber-50">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-full bg-amber-100 text-amber-600">
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="text-base font-bold text-amber-900">面试官时间冲突</div>
+                  <div className="text-sm text-amber-700 mt-0.5">
+                    检测到以下面试官在该时段已有安排
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="p-6 space-y-3 max-h-80 overflow-y-auto">
+              {conflicts.map((cf, idx) => (
+                <div
+                  key={cf.interviewId || idx}
+                  className="rounded-lg border border-gray-200 bg-gray-50 p-3"
+                >
+                  <div className="flex items-center gap-2">
+                    <Clock className="h-4 w-4 text-gray-400" />
+                    <span className="text-sm font-medium text-gray-900">
+                      {new Date(cf.scheduledAt).toLocaleString('zh-CN')}
+                      {cf.duration && <span className="text-gray-500 ml-1">({cf.duration}分钟)</span>}
+                    </span>
+                  </div>
+                  <div className="mt-2 text-sm text-gray-700">
+                    候选人: <span className="font-medium">{cf.candidateName || cf.interviewNo}</span>
+                  </div>
+                  {cf.stage && (
+                    <div className="text-sm text-gray-700">阶段: {cf.stage}</div>
+                  )}
+                  {cf.conflictingInterviewers && cf.conflictingInterviewers.length > 0 && (
+                    <div className="mt-2">
+                      <div className="text-xs text-gray-500">冲突面试官:</div>
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        {cf.conflictingInterviewers.map((i, iIdx) => (
+                          <span
+                            key={iIdx}
+                            className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"
+                          >
+                            {i.name || i.email}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+              <div className="text-xs text-gray-500 pt-1">
+                您可以调整面试时间或更换面试官，也可以选择仍要保存。
+              </div>
+            </div>
+            <div className="px-6 py-4 bg-gray-50 border-t border-gray-100 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={handleCancelConflict}
+                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100"
+              >
+                返回修改
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmOverride}
+                className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700"
+              >
+                仍要保存
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

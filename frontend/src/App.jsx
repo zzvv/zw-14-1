@@ -8,6 +8,7 @@ import CandidateList from './pages/CandidateList'
 import CandidateDetail from './pages/CandidateDetail'
 import InterviewList from './pages/InterviewList'
 import InterviewForm from './pages/InterviewForm'
+import InterviewCalendar from './pages/InterviewCalendar'
 import TalentPool from './pages/TalentPool'
 
 function App() {
@@ -22,6 +23,7 @@ function App() {
           <Route path="candidates/:id" element={<CandidateDetail />} />
           <Route path="interviews" element={<InterviewList />} />
           <Route path="interviews/new" element={<InterviewForm />} />
+          <Route path="interviews/calendar" element={<InterviewCalendar />} />
           <Route path="talent-pool" element={<TalentPool />} />
         </Route>
       </Routes>

@@ -1,11 +1,12 @@
-import { Link, useLocation } from 'react-router-dom'
-import { LayoutDashboard, Briefcase, Users, CalendarDays, BookOpen } from 'lucide-react'
+import { Link, useLocation, Outlet } from 'react-router-dom'
+import { LayoutDashboard, Briefcase, Users, CalendarDays, Calendar, BookOpen } from 'lucide-react'
 
 const navItems = [
   { path: '/', label: '仪表盘', icon: LayoutDashboard },
   { path: '/positions', label: '职位管理', icon: Briefcase },
   { path: '/candidates', label: '候选人', icon: Users },
   { path: '/interviews', label: '面试安排', icon: CalendarDays },
+  { path: '/interviews/calendar', label: '面试排期', icon: Calendar },
   { path: '/talent-pool', label: '人才库', icon: BookOpen },
 ]
 
@@ -46,5 +47,3 @@ export default function Layout() {
     </div>
   )
 }
-
-import { Outlet } from 'react-router-dom'

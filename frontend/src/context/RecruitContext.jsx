@@ -101,6 +101,11 @@ export const RecruitProvider = ({ children }) => {
     await fetchInterviews()
   }
 
+  const checkConflict = async (data) => {
+    const res = await axios.post(`${API_BASE}/interviews/check-conflict`, data)
+    return res.data
+  }
+
   useEffect(() => {
     fetchPositions()
     fetchCandidates()
@@ -114,7 +119,7 @@ export const RecruitProvider = ({ children }) => {
       positions, candidates, interviews, talents, stats, loading,
       fetchPositions, fetchCandidates, fetchInterviews, fetchTalents, fetchStats,
       createPosition, createCandidate, advanceCandidate, rollbackCandidate, rejectCandidate,
-      createInterview, submitEvaluation
+      createInterview, submitEvaluation, checkConflict
     }}>
       {children}
     </RecruitContext.Provider>
